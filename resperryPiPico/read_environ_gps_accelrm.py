@@ -4,8 +4,14 @@ import bme280_float
 import json
 import os
 
+from bno08x import (
+    BNO08X,
+    BNO_REPORT_ROTATION_VECTOR
+)
+
+
 # =====================================================
-# CSV settings
+# 1. CSV settings
 # =====================================================
 
 CSV_FILE = "sensor_data.csv"
@@ -42,14 +48,16 @@ else:
 
     print("Existing CSV file found. Appending data.")
 
-from bno08x import (
-    BNO08X,
-    BNO_REPORT_ROTATION_VECTOR
-)
+
+# =====================================================
+# 2. Sampling settings
+# =====================================================
+
+SAMPLE_INTERVAL = 40000  # 5000 ms = 5 seconds
 
 
 # =====================================================
-# 1. Initialize I2C
+# 3. Initialize I2C
 # =====================================================
 
 i2c = I2C(
@@ -65,7 +73,7 @@ print("I2C devices:", [hex(x) for x in i2c.scan()])
 
 
 # =====================================================
-# 2. Initialize BME280
+# 4. Initialize BME280
 # =====================================================
 
 bme = bme280_float.BME280(
@@ -77,7 +85,7 @@ print("BME280 initialized")
 
 
 # =====================================================
-# 3. Initialize BNO085
+# 5. Initialize BNO085
 # =====================================================
 
 bno = BNO08X(i2c)
@@ -96,54 +104,7 @@ time.sleep(1)
 
 
 # =====================================================
-# 4. CSV settings
-# =====================================================
-
-CSV_FILE = "sensor_data.csv"
-
-CSV_HEADERS = [
-    "unix_timestamp",
-    "latitude",
-    "longitude",
-    "temperature_C",
-    "humidity_percent",
-    "pressure_hPa",
-    "quaternion_x",
-    "quaternion_y",
-    "quaternion_z",
-    "quaternion_w",
-    "roll_deg",
-    "pitch_deg",
-    "yaw_deg"
-]
-
-
-# Create CSV file and write header if necessary
-
-try:
-    file_exists = CSV_FILE in os.listdir()
-
-except:
-    file_exists = False
-
-
-if not file_exists:
-
-    with open(CSV_FILE, "w") as f:
-
-        writer = csv.writer(f)
-
-        writer.writerow(CSV_HEADERS)
-
-    print("New CSV file created:", CSV_FILE)
-
-else:
-
-    print("Existing CSV file found. Appending data.")
-
-
-# =====================================================
-# 5. GPS variables
+# 6. GPS variables
 # =====================================================
 
 gps_buffer = ""
@@ -158,7 +119,7 @@ gps_fix = False
 
 
 # =====================================================
-# 6. Convert GPS coordinates
+# 7. Convert GPS coordinates
 # =====================================================
 
 def convert_coordinate(value, direction):
@@ -185,7 +146,7 @@ def convert_coordinate(value, direction):
 
 
 # =====================================================
-# 7. Convert GPS time to Unix
+# 8. Convert GPS time to Unix
 # =====================================================
 
 def gps_to_unix(gps_date, gps_time):
@@ -236,7 +197,7 @@ def gps_to_unix(gps_date, gps_time):
 
 
 # =====================================================
-# 8. Read GPS
+# 9. Read GPS
 # =====================================================
 
 def read_gps():
@@ -304,7 +265,7 @@ def read_gps():
 
 
 # =====================================================
-# 9. Read BNO085
+# 10. Read BNO085
 # =====================================================
 
 def read_imu():
@@ -336,7 +297,7 @@ def read_imu():
 
 
 # =====================================================
-# 10. Save data to CSV
+# 11. Save data to CSV
 # =====================================================
 
 def save_to_csv(measurement):
@@ -358,11 +319,12 @@ def save_to_csv(measurement):
 
 
 # =====================================================
-# 11. Main program
+# 12. Main program
 # =====================================================
 
 print("Starting sensor monitoring...")
 print("Saving data to:", CSV_FILE)
+print("Sampling interval: 5 seconds")
 
 last_output_time = time.ticks_ms()
 last_wait_message = time.ticks_ms()
@@ -372,11 +334,8 @@ while True:
 
     try:
 
-        # Read GPS
+        # Read GPS continuously
         read_gps()
-
-        # Read IMU
-        imu_data = read_imu()
 
         # Wait for GPS fix
         if not gps_fix:
@@ -394,19 +353,22 @@ while True:
             time.sleep(0.1)
             continue
 
-        # Output interval: 2 seconds
+        # Check 5-second sampling interval
         current_time = time.ticks_ms()
 
         if time.ticks_diff(
             current_time, last_output_time
-        ) < 2000:
+        ) < SAMPLE_INTERVAL:
 
             time.sleep(0.1)
             continue
 
         last_output_time = current_time
 
-        # Read BME280
+        # =============================================
+        # Read BME280 every 5 seconds
+        # =============================================
+
         temperature, pressure, humidity = bme.values
 
         temperature = float(
@@ -421,13 +383,25 @@ while True:
             humidity.replace("%", "")
         )
 
+        # =============================================
+        # Read BNO085 every 5 seconds
+        # =============================================
+
+        imu_data = read_imu()
+
+        # =============================================
         # GPS timestamp
+        # =============================================
+
         timestamp = gps_to_unix(
             gps_date,
             gps_time
         )
 
+        # =============================================
         # Create measurement
+        # =============================================
+
         measurement = [
 
             timestamp,
@@ -449,10 +423,16 @@ while True:
             imu_data[6]
         ]
 
+        # =============================================
         # Save CSV
+        # =============================================
+
         save_to_csv(measurement)
 
-        # Print JSON for monitoring in Thonny
+        # =============================================
+        # Print JSON
+        # =============================================
+
         json_data = dict(zip(CSV_HEADERS, measurement))
 
         print(json.dumps(json_data))
